@@ -97,8 +97,7 @@ class Config(Cog):
         except Exception as exc:
             # A Sheets outage or a missing optional tab should not prevent
             # unrelated bot commands/cogs from loading.
-            Config.service = None
-            print(f"[Config] Google Sheets initialization failed: {exc}")
+            print(f"[Config] Curator lookup failed; continuing without curator codes: {exc}")
 
     @commands.command(
         aliases=["cfl"],
