@@ -13,31 +13,32 @@ db = sqlite3.connect("data/modsdb.db")
 
 
 def is_staff(ctx):
-    return False if ctx.guild is None else ctx.author.id in Config.config["staff"]
+    config = Config.config or {}
+    return False if ctx.guild is None else ctx.author.id in config.get("staff", set())
 
 
 def is_mod_or_tech(ctx):
-    if ctx.guild is None or ctx.guild.id != Config.config["mods_guild"]:
+    config = Config.config or {}
+    if ctx.guild is None or ctx.guild.id != config.get("mods_guild"):
         return False
-    roles = list(map(lambda x: x.id, ctx.author.roles))
-    return Config.config["mod_role"] in roles or Config.config["tech_role"] in roles
+    roles = {role.id for role in ctx.author.roles}
+    return config.get("mod_role") in roles or config.get("tech_role") in roles
 
 
 def is_contest_chair(ctx):
-    if ctx.guild is None or ctx.guild.id != Config.config["mods_guild"]:
+    config = Config.config or {}
+    if ctx.guild is None or ctx.guild.id != config.get("mods_guild"):
         return False
-    roles = list(map(lambda x: x.id, ctx.author.roles))
-    return (
-        Config.config["mod_role"] in roles
-        or Config.config["contest_chair_role"] in roles
-    )
+    roles = {role.id for role in ctx.author.roles}
+    return config.get("mod_role") in roles or config.get("contest_chair_role") in roles
 
 
 def is_active(ctx):
-    if ctx.guild is None or ctx.guild.id != Config.config["mods_guild"]:
+    config = Config.config or {}
+    if ctx.guild is None or ctx.guild.id != config.get("mods_guild"):
         return False
-    roles = list(map(lambda x: x.id, ctx.author.roles))
-    return Config.config["active_role"] in roles
+    roles = {role.id for role in ctx.author.roles}
+    return config.get("active_role") in roles
 
 
 def timestamp(dt: datetime):
@@ -48,49 +49,56 @@ def timestamp(dt: datetime):
 
 class Config(Cog):
     config = None
+    service = None
 
     scopes = ["https://www.googleapis.com/auth/spreadsheets"]
     secret_file = os.path.join(os.getcwd(), "config/credentials.json")
 
-    credentials = service_account.Credentials.from_service_account_file(
-        secret_file, scopes=scopes
-    )
-    service = discovery.build("sheets", "v4", credentials=credentials)
-
     def __init__(self, bot):
         yaml = YAML(typ="safe", pure=True)
+        with open("config/config.yml", encoding="utf-8") as f:
+            main_config = yaml.load(f) or {}
 
-        # Load main config
-        with open("config/config.yml") as f:
-            main_config = yaml.load(f)
-
-        # Overlay local config if it exists
         local_path = "config/config.local.yml"
         if os.path.exists(local_path):
-            with open(local_path) as f:
-                local_config = yaml.load(f)
+            with open(local_path, encoding="utf-8") as f:
+                local_config = yaml.load(f) or {}
             main_config.update(local_config)
-            print(
-                f"[Config] Loaded local config, "
-                f"games_role = {main_config.get('games_role')}"
-            )
+            print("[Config] Loaded local config")
 
-        # Assign to class attribute
+        # Publish config before any optional external API calls. Other cogs
+        # import this module while loading, so this must never remain None.
         Config.config = main_config
+        Config.config.setdefault("staff", set())
+        Config.config["pc_codes"] = bidict.bidict()
         self.bot = bot
 
-        # Additional initialization (pc_codes, etc.)
-        Config.config["pc_codes"] = bidict.bidict()
-        problem_curators = (
-            Config.service.spreadsheets()
-            .values()
-            .get(spreadsheetId=Config.config["potd_sheet"], range="Curators!A3:E")
-            .execute()
-            .get("values", [])
-        )
-        for pc in problem_curators:
-            Config.config["pc_codes"][int(pc[0])] = pc[2]
-        print(Config.config["pc_codes"])
+        try:
+            credentials = service_account.Credentials.from_service_account_file(
+                self.secret_file, scopes=self.scopes
+            )
+            Config.service = discovery.build(
+                "sheets", "v4", credentials=credentials, cache_discovery=False
+            )
+            rows = (
+                Config.service.spreadsheets()
+                .values()
+                .get(
+                    spreadsheetId=Config.config["potd_sheet"],
+                    range="'Curators'!A3:E1000",
+                )
+                .execute()
+                .get("values", [])
+            )
+            for pc in rows:
+                if len(pc) >= 3 and pc[0] and pc[2]:
+                    Config.config["pc_codes"][int(pc[0])] = pc[2]
+            print(f"[Config] Loaded {len(Config.config['pc_codes'])} curator codes")
+        except Exception as exc:
+            # A Sheets outage or a missing optional tab should not prevent
+            # unrelated bot commands/cogs from loading.
+            Config.service = None
+            print(f"[Config] Google Sheets initialization failed: {exc}")
 
     @commands.command(
         aliases=["cfl"],
