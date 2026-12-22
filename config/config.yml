@@ -5,6 +5,7 @@ cogs:
   - cogs.config
   - cogs.activity
   - cogs.core
+  - cogs.moderation
   - cogs.daily
   - cogs.invites
   - cogs.marking
