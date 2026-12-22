@@ -170,9 +170,12 @@ class Activity(Cog):
     async def update_actives(
         self,
         ctx,
-        active_threshold: int = cfg.Config.config["active_threshold"],
-        trust_threshold: int = cfg.Config.config["trust_threshold"],
+        active_threshold: int = None,
+        trust_threshold: int = None,
     ):
+        config = cfg.Config.config or {}
+        active_threshold = config.get("active_threshold", 1500) if active_threshold is None else active_threshold
+        trust_threshold = config.get("trust_threshold", 100) if trust_threshold is None else trust_threshold
         cursor = cfg.db.cursor()
         cursor.execute(
             f"""SELECT discord_user_id, message_date, message_length
