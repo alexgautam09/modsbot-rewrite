@@ -8,7 +8,12 @@ from cogs import config as cfg
 
 Cog = commands.Cog
 word_file = "/usr/share/dict/words"
-words = open(word_file).read().splitlines()
+try:
+    with open(word_file, encoding="utf-8") as f:
+        words = f.read().splitlines()
+except OSError:
+    # Portable fallback for systems without the Unix dictionary package.
+    words = ["geometry", "number", "theorem", "olympiad", "combinatorics", "algebra"]
 waiting_for = set()
 aphasiad = set()
 in_verif_speedrun_mode = set()
