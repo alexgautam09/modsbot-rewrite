@@ -122,7 +122,11 @@ class MODSBot(commands.Bot):
         await self.tree.sync(guild=MODS_SERVER)
         await self.tree.sync()
 
-        await self.get_channel(self.config["tech_garage"]).send("MODSbot loaded")
+        tech_channel = self.get_channel(self.config.get("tech_garage"))
+        if tech_channel is not None:
+            await tech_channel.send("MODSbot loaded")
+        else:
+            self.logger.warning("Tech garage channel %s not found; startup notice skipped.", self.config.get("tech_garage"))
 
     async def on_message(self, message):
         if message.author.bot:
