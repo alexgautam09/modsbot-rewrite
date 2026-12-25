@@ -2,9 +2,11 @@ import contextlib
 import io
 import random
 import asyncio
+import os
 import re
 from datetime import datetime, timedelta
 from typing import Optional
+from urllib.parse import quote
 
 import aiohttp
 import discord
@@ -332,12 +334,18 @@ async def render_latex_png(source: str) -> Optional[bytes]:
     if not expression:
         return None
     try:
-        timeout = aiohttp.ClientTimeout(total=25)
+        # fxTeX (the current CodeCogs renderer) returns PNG bytes directly.
+        # Encode the entire equation: bare '+' and '&' have special URL meanings.
+        equation = r"\dpi{180}\bg{ffffff}\fg{111111}" + expression
+        url = "https://fxtex.codecogs.com/png.image?" + quote(equation, safe="")
+        headers = {"User-Agent": "ModsBot-LaTeX-Renderer/1.0"}
+        api_key = os.getenv("FXTEX_API_KEY")
+        if api_key:
+            headers["X-API-Key"] = api_key
+
+        timeout = aiohttp.ClientTimeout(total=30)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(
-                "https://mathpad.ai/api/v1/latex2image",
-                params={"latex": expression, "format": "png", "scale": "2"},
-            ) as response:
+            async with session.get(url, headers=headers) as response:
                 if response.status != 200:
                     return None
                 content = await response.read()
