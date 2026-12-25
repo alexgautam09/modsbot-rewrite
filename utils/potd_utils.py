@@ -329,7 +329,7 @@ def _mathpad_expression(source: str) -> str:
 
 
 async def render_latex_png(source: str) -> Optional[bytes]:
-    """Render a LaTeX problem/hint to a PNG using the public MathPad endpoint."""
+    """Render a LaTeX problem/hint to PNG through the fxTeX service."""
     expression = _mathpad_expression(source)
     if not expression:
         return None
