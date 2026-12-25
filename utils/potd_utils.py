@@ -255,7 +255,10 @@ def _mathpad_expression(source: str) -> str:
     source = re.sub(r"<@!?\d+>", "", source)
     source = re.sub(r"\\vspace\*?\s*\{[^{}]*\}", "", source)
     source = re.sub(
-        r"\\setlength\s*\\(?:parindent|parskip)\s*\{[^{}]*\}", "", source
+        r"\\setlength\s*(?:\{\\(?:parindent|parskip)\}|\\(?:parindent|parskip))"
+        r"\s*\{[^{}]*\}",
+        "",
+        source,
     )
     source = re.sub(
         r"\\(?:noindent|smallskip|medskip|bigskip|newpage|clearpage|par)\b",
