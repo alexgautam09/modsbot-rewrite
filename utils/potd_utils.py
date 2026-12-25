@@ -8,6 +8,9 @@ from datetime import datetime, timedelta
 from typing import Optional
 from urllib.parse import quote
 
+from matplotlib.font_manager import FontProperties
+from matplotlib.mathtext import math_to_image
+
 import aiohttp
 import discord
 
@@ -334,6 +337,35 @@ def _latex_expression(source: str) -> str:
     return r"\begin{gathered}" + r"\\[6pt]".join(rendered_rows) + r"\end{gathered}"
 
 
+def _render_local_mathtext(source: str) -> Optional[bytes]:
+    """Render common LaTeX math locally, without an API key or network access."""
+    expression = _latex_expression(source)
+    if not expression:
+        return None
+
+    # Matplotlib's mathtext supports common olympiad notation but not full TeX.
+    expression = re.sub(r"\\displaystyle\b", "", expression)
+    expression = re.sub(r"\\begin\{gathered\}|\\end\{gathered\}", "", expression)
+    expression = expression.replace(r"\\[6pt]", r"\\")
+    if r"\begin{" in expression or r"\end{" in expression or r"\\" in expression:
+        return None
+
+    output = io.BytesIO()
+    try:
+        math_to_image(
+            "$" + expression + "$",
+            output,
+            prop=FontProperties(size=22),
+            dpi=180,
+            format="png",
+            color="#111111",
+        )
+        data = output.getvalue()
+        return data if data.startswith(b"\x89PNG\r\n\x1a\n") else None
+    except (ValueError, RuntimeError, TypeError):
+        return None
+
+
 async def render_latex_png(source: str) -> Optional[bytes]:
     """Render a LaTeX problem/hint to PNG through the fxTeX service."""
     expression = _latex_expression(source)
@@ -359,6 +391,13 @@ async def render_latex_png(source: str) -> Optional[bytes]:
                     return None
                 return content
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        pass
+
+    # CodeCogs expects an app key for server-side clients. Keep basic math
+    # usable in Codespaces even when FXTEX_API_KEY has not been configured.
+    try:
+        return await asyncio.to_thread(_render_local_mathtext, source)
+    except Exception:
         return None
 
 
