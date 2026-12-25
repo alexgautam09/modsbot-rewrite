@@ -220,6 +220,9 @@ def _mathpad_text(text: str) -> str:
     text = re.sub(r"\\url\s*\{([^{}]*)\}", r"\1", text)
     text = text.replace(r"\&", "&").replace(r"\_", "_")
     text = text.replace(r"\%", "%").replace(r"\#", "#")
+    leading_space = bool(text[:1].isspace())
+    trailing_space = bool(text[-1:].isspace())
+    text = text.strip()
     replacements = {
         "\\": r"\backslash ",
         "{": r"\{",
@@ -231,8 +234,14 @@ def _mathpad_text(text: str) -> str:
         "_": r"\_",
         "^": r"\^{}",
     }
-    escaped = "".join(replacements.get(char, char) for char in text).strip()
-    return rf"\text{{{escaped}}}" if escaped else ""
+    escaped = "".join(replacements.get(char, char) for char in text)
+    if not escaped:
+        return r"\ " if leading_space or trailing_space else ""
+    return (
+        (r"\ " if leading_space else "")
+        + rf"\text{{{escaped}}}"
+        + (r"\ " if trailing_space else "")
+    )
 
 
 def _mathpad_expression(source: str) -> str:
