@@ -51,37 +51,63 @@ def curator_id(curators, value):
 
 
 def generate_source(potd_row, display=True, caller_id=0):
-    # Figure out whose potd it is
-    curators = (
-        cfg.Config.service.spreadsheets()
-        .values()
-        .get(spreadsheetId=cfg.Config.config["potd_sheet"], range=CURATOR_RANGE)
-        .execute()
-        .get("values", [])
-    )
-    potd_curator_id = curator_id(curators, potd_row[3])
-    curator = "Unknown Curator" if potd_curator_id is None else f"<@!{potd_curator_id}>"
-    # TODO: investigate this
-    difficulty_length = len(potd_row[5]) + len(potd_row[6])  # noqa: F841
-    padding = " " * (max(35 - len(potd_row[4]), 1))
-    has_hint = "✅" if (len(potd_row) > 9 and potd_row[9].strip() != "") else "❌"
-    has_answer = "✅" if (len(potd_row) > 12 and potd_row[12].strip() != "") else "❌"
-    has_solution = (
-        "✅"
-        if (
-            (len(potd_row) > 14 and potd_row[14].strip() != "")
-            or (len(potd_row) > 15 and potd_row[15].strip() != "")
+    """Build a POTD source embed without making optional metadata fatal."""
+    def cell(index):
+        if index >= len(potd_row) or potd_row[index] is None:
+            return ""
+        return str(potd_row[index]).strip()
+
+    problem_id = cell(0) or "unknown"
+    source_text = cell(4)
+    genre = cell(5)
+    difficulty = cell(6)
+
+    # Curator details are helpful but must not prevent the source embed from
+    # being returned if the Curators worksheet is temporarily unavailable.
+    try:
+        curators = (
+            cfg.Config.service.spreadsheets()
+            .values()
+            .get(spreadsheetId=cfg.Config.config["potd_sheet"], range=CURATOR_RANGE)
+            .execute()
+            .get("values", [])
         )
-        else "❌"
+        potd_curator_id = curator_id(curators, cell(3))
+    except Exception:
+        potd_curator_id = None
+
+    curator = (
+        "Unknown Curator"
+        if potd_curator_id is None
+        else f"<@!{potd_curator_id}>"
     )
+
+    has_hint = "✅" if cell(9) else "❌"
+    has_answer = "✅" if cell(12) else "❌"
+    has_solution = "✅" if (cell(14) or cell(15)) else "❌"
 
     source = discord.Embed()
     source.add_field(name="Curator", value=curator)
 
     if display:
-        source.add_field(name="Source", value=f"||`{potd_row[4]}{padding}`||")
-        source.add_field(name="Difficulty", value=f"||`{str(potd_row[6]).ljust(5)}`||")
-        source.add_field(name="Genre", value=f"||`{str(potd_row[5]).ljust(5)}`||")
+        if source_text:
+            padding = " " * max(35 - len(source_text), 1)
+            source.add_field(
+                name="Source",
+                value=f"||{chr(96)}{source_text}{padding}{chr(96)}||",
+            )
+        else:
+            source.add_field(name="Source", value="(Not provided)")
+        source.add_field(
+            name="Difficulty",
+            value=f"||{chr(96)}{difficulty.ljust(5)}{chr(96)}||"
+            if difficulty else "(Not provided)",
+        )
+        source.add_field(
+            name="Genre",
+            value=f"||{chr(96)}{genre.ljust(5)}{chr(96)}||"
+            if genre else "(Not provided)",
+        )
     else:
         source.add_field(name="Source", value="(To be revealed)")
         source.add_field(name="Difficulty", value="(To be revealed)")
@@ -91,51 +117,67 @@ def generate_source(potd_row, display=True, caller_id=0):
     source.add_field(name="Answer", value=has_answer)
     source.add_field(name="Solution", value=has_solution)
 
-    # Community Rating footer
-    cursor = cfg.db.cursor()
-
-    cursor.execute(
-        f"""SELECT blacklisted_user_id
-    FROM potd_rater_blacklist
-    WHERE discord_user_id = {caller_id}
-    LIMIT 1000000;"""
-    )
-    blacklisted_users = list(map(lambda x: x[0], cursor.fetchall()))
-    blacklisted_users_string = "('" + "','".join(map(str, blacklisted_users)) + "')"
-
-    cursor.execute(
-        f"SELECT * FROM ratings WHERE prob = {potd_row[0]} "
-        f"AND userid not in {blacklisted_users_string}"
-    )
-    result = cursor.fetchall()
-
+    # Ratings are optional metadata. A missing or out-of-date ratings table
+    # should never stop the main source information from being sent.
     community_rating = ""
-    if len(result) > 0:
-        community_rating += f"There are {len(result)} community difficulty ratings. "
-        if display:
-            with contextlib.suppress(Exception):
-                underrate_count = sum(row[3] < int(potd_row[6]) for row in result)
-                if underrate_count > 0:
-                    community_rating += (
-                        f"{underrate_count} rated lower than current rating. "
-                    )
-                overrate_count = sum(row[3] > int(potd_row[6]) for row in result)
-                if overrate_count > 0:
-                    community_rating += (
-                        f"{overrate_count} rated higher than current rating. "
-                    )
-        community_rating += "\n"
+    try:
+        cursor = cfg.db.cursor()
+        cursor.execute(
+            """
+            SELECT blacklisted_user_id
+            FROM potd_rater_blacklist
+            WHERE discord_user_id = ?
+            LIMIT 1000000
+            """,
+            (str(caller_id),),
+        )
+        blacklisted_users = [str(row[0]) for row in cursor.fetchall()]
 
-    # Final footer
-    text = (
-        f"{community_rating}Use -rating {potd_row[0]} to check the community "
-        f"difficulty rating of this problem or -rate {potd_row[0]} rating to rate "
+        if blacklisted_users:
+            placeholders = ",".join("?" for _ in blacklisted_users)
+            cursor.execute(
+                "SELECT * FROM ratings WHERE prob = ? "
+                f"AND userid NOT IN ({placeholders})",
+                (problem_id, *blacklisted_users),
+            )
+        else:
+            cursor.execute(
+                "SELECT * FROM ratings WHERE prob = ?",
+                (problem_id,),
+            )
+        result = cursor.fetchall()
+
+        if result:
+            community_rating = (
+                f"There are {len(result)} community difficulty ratings. "
+            )
+            if display and difficulty:
+                with contextlib.suppress(Exception):
+                    underrate_count = sum(
+                        row[3] < int(difficulty) for row in result
+                    )
+                    overrate_count = sum(
+                        row[3] > int(difficulty) for row in result
+                    )
+                    if underrate_count:
+                        community_rating += (
+                            f"{underrate_count} rated lower than current rating. "
+                        )
+                    if overrate_count:
+                        community_rating += (
+                            f"{overrate_count} rated higher than current rating. "
+                        )
+            community_rating += "\n"
+    except Exception:
+        community_rating = ""
+
+    footer = (
+        f"{community_rating}Use -rating {problem_id} to check the community "
+        f"difficulty rating of this problem or -rate {problem_id} rating to rate "
         "it yourself. React with a 👍 if you liked the problem. "
     )
-    source.set_footer(text=text)
-
+    source.set_footer(text=footer)
     return source
-
 
 async def edit_source(bot, potd):
     sheet = get_potd_sheet()
