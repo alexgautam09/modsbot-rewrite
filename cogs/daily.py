@@ -1,5 +1,6 @@
 import contextlib
 import io
+import re
 import threading
 from datetime import datetime, timedelta
 
@@ -323,6 +324,28 @@ class Daily(Cog):
 
     @Cog.listener()
     async def on_message(self, message: discord.Message):
+        # TeXit-style auto-rendering for TeX code blocks sent by ModsBot itself.
+        # This deliberately accepts our own bot messages; most render bots ignore them.
+        if (
+            self.bot.user is not None
+            and message.author.id == self.bot.user.id
+            and message.content
+        ):
+            match = re.search(
+                r"```(?:tex|latex)\\s*\\n(.*?)```",
+                message.content,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            if match:
+                rendered = await potd_utils.render_latex_png(match.group(1))
+                if rendered is not None:
+                    filename = f"latex-{message.id}.png"
+                    await message.reply(
+                        file=discord.File(io.BytesIO(rendered), filename=filename),
+                        mention_author=False,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+
         if (
             message.channel.id != self.listening_in_channel
             or self.listening_in_channel == -1
