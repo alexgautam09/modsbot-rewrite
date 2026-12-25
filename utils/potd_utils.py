@@ -641,15 +641,22 @@ def get_potd_sheet():
 
 
 def get_potd_row(number, sheet):
-    values = sheet.get("values", [])
-    current_potd = int(
-        values[0][0]
-    )  # this will be the top left cell which indicates the latest added potd
-
-    if number > current_potd or number < 1:
-        return None
-
+    """Return the spreadsheet row for a POTD number, or None if it is unavailable."""
     try:
-        return values[current_potd - number]
-    except IndexError:
+        number = int(number)
+        values = sheet.get("values", [])
+        if not values or not values[0] or values[0][0] in (None, ""):
+            return None
+        current_potd = int(values[0][0])
+    except (AttributeError, IndexError, TypeError, ValueError):
         return None
+
+    if number < 1 or number > current_potd:
+        return None
+
+    row_index = current_potd - number
+    if row_index < 0 or row_index >= len(values):
+        return None
+
+    row = values[row_index]
+    return row if row else None
