@@ -331,13 +331,14 @@ class Daily(Cog):
         self.listening_in_channel = cfg.Config.config["potd_channel"]
         self.ping_daily = True
         self.late = False
+        requested_number = self.requested_number
         problem_channel = self.bot.get_channel(cfg.Config.config["potd_channel"])
         problem_message = await self.send_rendered_potd(
-            problem_channel, None, potd_row, self.requested_number
+            problem_channel, None, potd_row, requested_number
         )
+        await self.create_potd_forum_post(requested_number)
+        await potd_utils.edit_source(self.bot, requested_number - 1)
         await self.on_message(problem_message)
-        await self.create_potd_forum_post(self.requested_number)
-        await potd_utils.edit_source(self.bot, self.requested_number - 1)
         print("l149")
         # The problem is posted and finalized locally; no external renderer reply is needed.
 
