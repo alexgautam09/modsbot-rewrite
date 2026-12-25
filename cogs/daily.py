@@ -541,10 +541,10 @@ class Daily(Cog):
         self.listening_in_channel = ctx.channel.id
         self.late = True
         self.ping_daily = False
-        await ctx.send(to_tex, delete_after=20)
-        # In case Paradox unresponsive
-        self.timer = threading.Timer(20, self.reset_if_necessary)
-        self.timer.start()
+        problem_message = await self.send_rendered_potd(
+            ctx.channel, ctx, potd_row, self.requested_number
+        )
+        await self.on_message(problem_message)
 
     @commands.command(
         aliases=["remove_potd"], brief="Deletes the potd with the provided number. "
