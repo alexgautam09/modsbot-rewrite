@@ -371,6 +371,16 @@ async def render_latex_png(source: str) -> Optional[bytes]:
     expression = _latex_expression(source)
     if not expression:
         return None
+
+    # Prefer local MathText for common expressions: it is immediate, needs no
+    # API key, and avoids making a network request for ordinary fractions.
+    try:
+        local_image = await asyncio.to_thread(_render_local_mathtext, source)
+        if local_image is not None:
+            return local_image
+    except Exception:
+        pass
+
     try:
         # fxTeX (the current CodeCogs renderer) returns PNG bytes directly.
         # Encode the entire equation: bare '+' and '&' have special URL meanings.
