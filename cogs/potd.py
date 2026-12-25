@@ -63,8 +63,8 @@ class Potd(Cog):
             return
 
         def build_source():
-            # Google Sheets calls are synchronous. Keep both requests off the
-            # Discord event loop so a slow API response cannot freeze the bot.
+            # Google Sheets calls are synchronous, so run them outside the
+            # Discord event loop.
             sheet = potd_utils.get_potd_sheet()
             row = potd_utils.get_potd_row(number, sheet)
             if row is None:
@@ -85,29 +85,46 @@ class Potd(Cog):
                 except ValueError:
                     continue
 
-            # Preserve the 34-hour source embargo.
+            # Keep the existing 34-hour source embargo.
             reveal_source = (
                 potd_date is not None
                 and datetime.now() > potd_date + timedelta(days=1, hours=10)
             )
-            source_embed = potd_utils.generate_source(
+            return potd_utils.generate_source(
                 row, reveal_source, ctx.author.id
-            )
-            return source_embed, date_text if potd_date is None else None
+            ), date_text if potd_date is None else None
 
+        # Send a real message immediately: a typing indicator alone is easy
+        # to miss and makes a slow Sheets request look like a dead command.
+        status = await ctx.send(f"Looking up the source for POTD {number}...")
         try:
-            async with ctx.typing():
-                source, invalid_date = await asyncio.to_thread(build_source)
+            source, invalid_date = await asyncio.wait_for(
+                asyncio.to_thread(build_source),
+                timeout=25,
+            )
+        except asyncio.TimeoutError:
+            await status.edit(
+                content=(
+                    f"The source lookup for POTD {number} timed out. "
+                    "Google Sheets did not respond in time; try again shortly."
+                )
+            )
+            self.bot.logger.error("POTD source lookup timed out for POTD %s", number)
+            return
         except Exception:
-            self.bot.logger.exception("Failed to retrieve/build source for POTD %s", number)
-            await ctx.send(
-                f"I couldn't retrieve the source for POTD {number}. "
-                "The lookup failed; the error has been logged."
+            self.bot.logger.exception(
+                "Failed to retrieve/build source for POTD %s", number
+            )
+            await status.edit(
+                content=(
+                    f"I couldn't retrieve the source for POTD {number}. "
+                    "The lookup failed; the error has been logged."
+                )
             )
             return
 
         if source is None:
-            await ctx.send(f"There is no POTD for day {number}.")
+            await status.edit(content=f"There is no POTD for day {number}.")
             return
 
         if invalid_date is not None:
@@ -115,7 +132,7 @@ class Potd(Cog):
                 "POTD %s has an invalid or missing date: %r", number, invalid_date
             )
 
-        await ctx.send(embed=source)
+        await status.edit(content=None, embed=source)
 
     @commands.command(
         aliases=["search"],
