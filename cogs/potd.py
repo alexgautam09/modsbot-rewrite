@@ -172,28 +172,54 @@ class Potd(Cog):
             min(99, diff_upper_bound), diff_lower_bound_filter
         )
 
-        potds = (
-            cfg.Config.service.spreadsheets()
-            .values()
-            .get(spreadsheetId=cfg.Config.config["potd_sheet"], range=POTD_RANGE)
-            .execute()
-            .get("values", [])
-        )
-        picked_potd = potd_utils.pick_potd(
-            diff_lower_bound_filter,
-            diff_upper_bound_filter,
-            genre_filter,
-            potds,
-            [],
-            ctx,
-            search_unsolved,
-            "",
-        )
-        if picked_potd is not None:
-            # fetch the picked POTD
+        # Send a visible acknowledgement before contacting Google Sheets.
+        status = await ctx.send("Searching POTDs for difficulty d"
+                                f"{diff_lower_bound_filter}–d{diff_upper_bound_filter}"
+                                f" in genre {genre.upper()}...")
+
+        try:
+            # Google Sheets' client is synchronous. Keep its network request off
+            # the Discord event loop so the bot remains responsive.
+            potds = await asyncio.to_thread(
+                lambda: (
+                    cfg.Config.service.spreadsheets()
+                    .values()
+                    .get(
+                        spreadsheetId=cfg.Config.config["potd_sheet"],
+                        range=POTD_RANGE,
+                    )
+                    .execute()
+                    .get("values", [])
+                )
+            )
+            picked_potd = potd_utils.pick_potd(
+                diff_lower_bound_filter,
+                diff_upper_bound_filter,
+                genre_filter,
+                potds,
+                [],
+                ctx,
+                search_unsolved,
+                "",
+            )
+            if picked_potd is None:
+                await status.edit(content="No POTD found for those filters.")
+                return
+
+            await status.edit(content=f"Found POTD {picked_potd}. Fetching it...")
             await potd_utils.fetch(ctx, int(picked_potd))
-        else:
-            await ctx.send("No POTD found!")
+            await status.delete()
+        except Exception:
+            self.bot.logger.exception(
+                "POTD search failed for difficulty %s–%s, genre %s",
+                diff_lower_bound_filter,
+                diff_upper_bound_filter,
+                genre,
+            )
+            await status.edit(
+                content="The POTD search failed while contacting the spreadsheet. "
+                        "The error has been logged; please try again later."
+            )
 
     @commands.command(
         aliases=["search_tag"],
