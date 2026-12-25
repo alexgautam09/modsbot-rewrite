@@ -177,24 +177,10 @@ async def fetch(ctx, number: int, flag: str = ""):
                             )
             # if no image link, send tex
             else:
-                if "s" not in flag:
-                    if flag.isdigit():
-                        await ctx.send("Did you mean ``-search``?")
-                        return
-                    output = (
-                        "<@"
-                        + str(cfg.Config.config["paradox_id"])
-                        + ">\n"
-                        + await texify_potd(ctx, potd_row)
-                    )
-                else:
-                    output = (
-                        "<@"
-                        + str(cfg.Config.config["paradox_id"])
-                        + ">texsp\n||"
-                        + await texify_potd(ctx, potd_row)
-                        + "||"
-                    )
+                if "s" not in flag and flag.isdigit():
+                    await ctx.send("Did you mean ``-search``?")
+                    return
+                output = await texify_potd(ctx, potd_row)
                 await send_latex(
                     ctx,
                     output,
