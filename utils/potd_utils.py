@@ -199,8 +199,10 @@ async def edit_source(bot, potd):
 
 
 async def fetch(ctx, number: int, flag: str = ""):
-    sheet = get_potd_sheet()
-    potd_row = get_potd_row(number, sheet)
+    # Google Sheets access is synchronous; avoid blocking every Discord command.
+    potd_row = await asyncio.to_thread(
+        lambda: get_potd_row(number, get_potd_sheet())
+    )
 
     if potd_row is None:
         await ctx.send(f"There is no potd for day {number}. ")
