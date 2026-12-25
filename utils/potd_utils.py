@@ -384,12 +384,10 @@ async def render_latex_png(source: str) -> Optional[bytes]:
         timeout = aiohttp.ClientTimeout(total=30)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(url, headers=headers) as response:
-                if response.status != 200:
-                    return None
-                content = await response.read()
-                if not content.startswith(b"\x89PNG\r\n\x1a\n"):
-                    return None
-                return content
+                if response.status == 200:
+                    content = await response.read()
+                    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+                        return content
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
         pass
 
