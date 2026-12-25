@@ -49,28 +49,71 @@ class Potd(Cog):
         await potd_utils.fetch(ctx, number, flag)
 
     @commands.command(
-        aliases=["source"],
+        name="source",
+        aliases=["potd_source"],
         brief="Get the source of a potd by id.",
+        help="`-source 123`: Get the source information for POTD 123.",
         cooldown_after_parsing=True,
     )
     @commands.cooldown(1, 5, BucketType.user)
     async def potd_source(self, ctx, number: int):
-        sheet = potd_utils.get_potd_sheet()
-        potd_row = potd_utils.get_potd_row(number, sheet)
+        if number < 1:
+            await ctx.send("POTD numbers must be positive integers.")
+            return
+
+        try:
+            sheet = potd_utils.get_potd_sheet()
+            potd_row = potd_utils.get_potd_row(number, sheet)
+        except Exception:
+            self.bot.logger.exception("Failed to look up source for POTD %s", number)
+            await ctx.send(
+                f"I couldn't retrieve POTD {number}. The spreadsheet lookup failed."
+            )
+            return
 
         if potd_row is None:
-            await ctx.send(f"There is no potd for day {number}. ")
+            await ctx.send(f"There is no POTD for day {number}.")
             return
-        else:
-            if datetime.now() - timedelta(hours=10) - timedelta(
-                days=1
-            ) > datetime.strptime(
-                potd_row[cfg.Config.config["potd_sheet_date_col"]], "%d %b %Y"
-            ):
-                source = potd_utils.generate_source(potd_row, True, ctx.author.id)
-            else:
-                source = potd_utils.generate_source(potd_row, False, ctx.author.id)
-            await ctx.send(embed=source)
+
+        try:
+            date_column = cfg.Config.config["potd_sheet_date_col"]
+            date_text = (
+                str(potd_row[date_column]).strip()
+                if len(potd_row) > date_column and potd_row[date_column]
+                else ""
+            )
+
+            potd_date = None
+            for date_format in ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d/%m/%Y"):
+                try:
+                    potd_date = datetime.strptime(date_text, date_format)
+                    break
+                except ValueError:
+                    continue
+
+            # Keep the existing 34-hour source embargo, but don't let a
+            # blank or malformed spreadsheet date break the whole command.
+            reveal_source = (
+                potd_date is not None
+                and datetime.now() > potd_date + timedelta(days=1, hours=10)
+            )
+            if potd_date is None:
+                self.bot.logger.warning(
+                    "POTD %s has an invalid or missing date: %r", number, date_text
+                )
+
+            source = potd_utils.generate_source(
+                potd_row, reveal_source, ctx.author.id
+            )
+        except Exception:
+            self.bot.logger.exception("Failed to build source embed for POTD %s", number)
+            await ctx.send(
+                f"I found POTD {number}, but couldn't build its source information. "
+                "The error has been logged."
+            )
+            return
+
+        await ctx.send(embed=source)
 
     @commands.command(
         aliases=["search"],
