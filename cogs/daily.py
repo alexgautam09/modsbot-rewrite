@@ -197,24 +197,11 @@ class Daily(Cog):
         )  # this will be the top left cell which indicates the latest added potd
         potd_row = values[current_potd - number]  # this gets the row requested
 
-        # Create the message to send
-        to_tex = ""
         try:
-            to_tex = (
-                "<@419356082981568522>\n```tex\n \\textbf{Day "
-                + str(number)
-                + "} --- "
-                + str(potd_row[2])
-                + " "
-                + str(potd_row[1])
-                + "\\vspace{11pt}\\\\\\setlength\\parindent{1.5em}"
-                + str(potd_row[8])
-                + "```"
-            )
+            potd_row[cfg.Config.config["potd_sheet_statement_col"]]
         except IndexError:
             await ctx.send(f"There is no potd for day {number}. ")
             return
-        print(to_tex)
 
         # Finish up
         self.requested_number = int(potd_row[0])
@@ -309,19 +296,7 @@ class Daily(Cog):
 
         print("l123")
         # Otherwise, everything has passed and we are good to go.
-        # Create the message to send
-        to_tex = (
-            "<@419356082981568522>\n```tex\n\\textbf{Day "
-            + str(potd_row[0])
-            + "} --- "
-            + str(potd_row[2])
-            + " "
-            + str(potd_row[1])
-            + "\\vspace{11pt}\\\\\\setlength\\parindent{1.5em}"
-            + str(potd_row[8])
-            + "```"
-        )
-        print(to_tex)
+        # Render and post the problem directly through ModsBot.
 
         # Finish up
         self.requested_number = int(potd_row[0])
@@ -348,13 +323,11 @@ class Daily(Cog):
 
     @Cog.listener()
     async def on_message(self, message: discord.Message):
-        allowed_authors = {int(cfg.Config.config["paradox_id"])}
-        if self.bot.user is not None:
-            allowed_authors.add(int(self.bot.user.id))
         if (
             message.channel.id != self.listening_in_channel
-            or int(message.author.id) not in allowed_authors
             or self.listening_in_channel == -1
+            or self.bot.user is None
+            or int(message.author.id) != int(self.bot.user.id)
         ):
             return
         self.listening_in_channel = -1  # Prevent reset
@@ -511,20 +484,8 @@ class Daily(Cog):
         )  # this will be the top left cell which indicates the latest added potd
         potd_row = values[current_potd - number]  # this gets the row requested
 
-        # Create the message to send
-        to_tex = ""
         try:
-            to_tex = (
-                "<@419356082981568522>\n```tex\n\\textbf{Day "
-                + str(potd_row[0])
-                + "} --- "
-                + str(potd_row[2])
-                + " "
-                + str(potd_row[1])
-                + "\\vspace{11pt}\\\\\\setlength\\parindent{1.5em}"
-                + str(potd_row[8])
-                + "```"
-            )
+            potd_row[cfg.Config.config["potd_sheet_statement_col"]]
         except IndexError:
             await potd_utils.dm_or_channel(
                 ctx.author,
@@ -532,7 +493,6 @@ class Daily(Cog):
                 f"There is no potd for day {number}. ",
             )
             return
-        print(to_tex)
 
         # Finish up
         self.requested_number = int(potd_row[0])
