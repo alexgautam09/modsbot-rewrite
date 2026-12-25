@@ -1,4 +1,5 @@
 import contextlib
+import io
 import random
 from datetime import datetime, timedelta
 
@@ -217,15 +218,20 @@ class Potd(Cog):
             if image_link := potd_utils.check_for_image_link(picked_potd_row):
                 await interaction.response.send_message(f"[image]({image_link})")
             else:
-                output = (
-                    "<@"
-                    + str(cfg.Config.config["paradox_id"])
-                    + ">\n"
-                    + await potd_utils.texify_potd(
-                        await self.bot.get_context(interaction), picked_potd_row
-                    )
+                output = await potd_utils.texify_potd(
+                    await self.bot.get_context(interaction), picked_potd_row
                 )
-                await interaction.response.send_message(output, delete_after=10)
+                image = await potd_utils.render_latex_png(output)
+                if image is not None:
+                    await interaction.response.send_message(
+                        file=discord.File(
+                            io.BytesIO(image),
+                            filename=f"potd-{picked_potd_row[0]}.png",
+                        ),
+                        delete_after=10,
+                    )
+                else:
+                    await interaction.response.send_message(output, delete_after=10)
         else:
             await interaction.response.send_message("No POTD found!", ephemeral=True)
 
@@ -256,9 +262,11 @@ class Potd(Cog):
                 else:
                     await ctx.send(f"Hint for POTD {number}:\n")
                     latex = potd_row[cfg.Config.config["potd_sheet_hint1_col"]]
-                    await ctx.send(
-                        f"<@{cfg.Config.config['paradox_id']}> texsp \n"
-                        f"||```latex\n{latex}```||",
+                    await potd_utils.send_latex(
+                        ctx,
+                        latex,
+                        spoiler=True,
+                        filename=f"potd-{number}-math.png",
                     )
                     if (
                         len(potd_row) > cfg.Config.config["potd_sheet_hint2_col"]
@@ -286,9 +294,11 @@ class Potd(Cog):
                 else:
                     await ctx.send(f"Hint 2 for POTD {number}:\n")
                     latex = potd_row[cfg.Config.config["potd_sheet_hint2_col"]]
-                    await ctx.send(
-                        f"<@{cfg.Config.config['paradox_id']}> texsp \n"
-                        f"||```latex\n{latex}```||",
+                    await potd_utils.send_latex(
+                        ctx,
+                        latex,
+                        spoiler=True,
+                        filename=f"potd-{number}-math.png",
                     )
                     if (
                         len(potd_row) > cfg.Config.config["potd_sheet_hint3_col"]
@@ -316,9 +326,11 @@ class Potd(Cog):
                 else:
                     await ctx.send(f"Hint 3 for POTD {number}:\n")
                     latex = potd_row[cfg.Config.config["potd_sheet_hint3_col"]]
-                    await ctx.send(
-                        f"<@{cfg.Config.config['paradox_id']}> texsp \n"
-                        f"||```latex\n{latex}```||",
+                    await potd_utils.send_latex(
+                        ctx,
+                        latex,
+                        spoiler=True,
+                        filename=f"potd-{number}-math.png",
                     )
             else:
                 await ctx.send("Hint number should be from 1 to 3.")
@@ -351,10 +363,12 @@ class Potd(Cog):
             else:
                 await ctx.send(f"Answer for POTD {number}:\n")
                 latex = potd_row[cfg.Config.config["potd_sheet_answer_col"]]
-                await ctx.send(
-                    f"<@{cfg.Config.config['paradox_id']}> texsp \n"
-                    f"||```latex\n{latex}```||",
-                )
+                await potd_utils.send_latex(
+                        ctx,
+                        latex,
+                        spoiler=True,
+                        filename=f"potd-{number}-math.png",
+                    )
 
     @commands.command(
         aliases=["discussion"],
@@ -379,10 +393,12 @@ class Potd(Cog):
             else:
                 await ctx.send(f"Discussion for POTD {number}:\n")
                 latex = potd_row[cfg.Config.config["potd_sheet_discussion_col"]]
-                await ctx.send(
-                    f"<@{cfg.Config.config['paradox_id']}> texsp \n"
-                    f"||```latex\n{latex}```||",
+                await potd_utils.send_latex(
+                    ctx,
+                    latex,
+                    spoiler=True,
                     delete_after=5,
+                    filename=f"potd-{number}-discussion.png",
                 )
 
     @commands.command(
@@ -427,10 +443,12 @@ class Potd(Cog):
                 return
             if solution is not None:
                 await ctx.send(f"Solution for POTD {number}:\n")
-                await ctx.send(
-                    f"<@{cfg.Config.config['paradox_id']}> texsp \n||```latex\n"
-                    f"{potd_row[cfg.Config.config['potd_sheet_solution_col']]}``` ||",
+                await potd_utils.send_latex(
+                    ctx,
+                    solution,
+                    spoiler=True,
                     delete_after=5,
+                    filename=f"potd-{number}-solution.png",
                 )
             if solution_link is not None:
                 await ctx.send(
