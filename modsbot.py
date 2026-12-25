@@ -266,7 +266,17 @@ class MODSBot(commands.Bot):
             )
 
         elif isinstance(exception, commands.CommandNotFound):
-            if isinstance(ctx.channel, discord.DMChannel):
+            # Unknown commands are normally silent in guilds. Give an explicit
+            # diagnostic for the POTD source command so a missing/unloaded cog
+            # is distinguishable from a Sheets lookup failure.
+            content = (ctx.message.content or "").strip().lower()
+            if content.startswith(("-source", "-potd_source")):
+                await ctx.send(
+                    "The `source` command is not loaded in this bot process. "
+                    "Check the startup log for `cogs.potd` and restart the bot "
+                    "after pulling the latest code."
+                )
+            elif isinstance(ctx.channel, discord.DMChannel):
                 await ctx.send("Command not recognised, please type `-help` for help.")
 
         elif isinstance(exception, commands.UserInputError):
