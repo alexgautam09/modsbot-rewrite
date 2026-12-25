@@ -1,6 +1,8 @@
 import contextlib
 import io
 import random
+import asyncio
+import re
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -193,7 +195,13 @@ async def fetch(ctx, number: int, flag: str = ""):
                         + await texify_potd(ctx, potd_row)
                         + "||"
                     )
-                await ctx.send(output, delete_after=10)
+                await send_latex(
+                    ctx,
+                    output,
+                    spoiler="s" in flag,
+                    delete_after=10,
+                    filename=f"potd{number}.png",
+                )
         except IndexError:
             await ctx.send(f"There is no potd for day {number}. ")
             return
@@ -208,8 +216,167 @@ def check_for_image_link(potd_row) -> Optional[str]:
         return None
 
 
+
+_MATH_TOKEN = re.compile(
+    r"(\$\$.*?\$\$|\\\[.*?\\\]|\$.*?\$|\\\(.*?\\\))",
+    re.DOTALL,
+)
+
+
+def _mathpad_text(text: str) -> str:
+    """Convert a prose fragment into safe LaTeX text-mode content."""
+    text = re.sub(
+        r"\\(?:textbf|textit|emph|textrm|textnormal|texttt|underline|textsc)"
+        r"\s*\{([^{}]*)\}",
+        r"\1",
+        text,
+    )
+    text = re.sub(r"\\url\s*\{([^{}]*)\}", r"\1", text)
+    text = text.replace(r"\&", "&").replace(r"\_", "_")
+    text = text.replace(r"\%", "%").replace(r"\#", "#")
+    replacements = {
+        "\\": r"\backslash ",
+        "{": r"\{",
+        "}": r"\}",
+        "#": r"\#",
+        "$": r"\$",
+        "%": r"\%",
+        "&": r"\&",
+        "_": r"\_",
+        "^": r"\^{}",
+    }
+    escaped = "".join(replacements.get(char, char) for char in text).strip()
+    return rf"\text{{{escaped}}}" if escaped else ""
+
+
+def _mathpad_expression(source: str) -> str:
+    """Turn a problem's LaTeX body into one MathPad-compatible math expression."""
+    fence = chr(96) * 3
+    source = source.strip()
+    if source.startswith(fence):
+        source = source.split("\n", 1)[-1]
+    if source.endswith(fence):
+        source = source[:-len(fence)]
+    source = re.sub(r"<@!?\d+>", "", source)
+    source = re.sub(r"\\vspace\*?\s*\{[^{}]*\}", "", source)
+    source = re.sub(
+        r"\\setlength\s*\\(?:parindent|parskip)\s*\{[^{}]*\}", "", source
+    )
+    source = re.sub(
+        r"\\(?:noindent|smallskip|medskip|bigskip|newpage|clearpage|par)\b",
+        "",
+        source,
+    )
+    source = re.sub(
+        r"\\begin\{(?:itemize|enumerate|description|center|flushleft|flushright)\}"
+        r"|\\end\{(?:itemize|enumerate|description|center|flushleft|flushright)\}",
+        "\n",
+        source,
+    )
+    source = re.sub(r"\\item\b", "\n", source)
+    source = source.replace(r"\begin{align*}", r"\begin{aligned}")
+    source = source.replace(r"\end{align*}", r"\end{aligned}")
+    source = source.replace(r"\begin{align}", r"\begin{aligned}")
+    source = source.replace(r"\end{align}", r"\end{aligned}")
+    for environment in ("equation", "equation*"):
+        source = source.replace(r"\begin{" + environment + "}", "")
+        source = source.replace(r"\end{" + environment + "}", "")
+
+    rows = [[]]
+    for part in _MATH_TOKEN.split(source):
+        if not part:
+            continue
+        is_math = (
+            (part.startswith("$") and part.endswith("$"))
+            or (part.startswith(r"\[") and part.endswith(r"\]"))
+            or (part.startswith("$") and part.endswith("$"))
+            or (part.startswith(r"\(") and part.endswith(r"\)"))
+        )
+        if is_math:
+            if part.startswith("$"):
+                formula = part[2:-2]
+                if rows[-1]:
+                    rows.append([])
+                rows[-1].append(r"\displaystyle " + formula.strip())
+                rows.append([])
+            elif part.startswith(r"\["):
+                formula = part[2:-2]
+                if rows[-1]:
+                    rows.append([])
+                rows[-1].append(r"\displaystyle " + formula.strip())
+                rows.append([])
+            elif part.startswith("$"):
+                rows[-1].append(part[1:-1].strip())
+            else:
+                rows[-1].append(part[2:-2].strip())
+            continue
+
+        text_lines = re.split(r"\\\\|\r?\n", part)
+        for index, line in enumerate(text_lines):
+            converted = _mathpad_text(line)
+            if converted:
+                rows[-1].append(converted)
+            if index != len(text_lines) - 1:
+                rows.append([])
+
+    rendered_rows = [" ".join(item for item in row if item) for row in rows]
+    rendered_rows = [row for row in rendered_rows if row]
+    if not rendered_rows:
+        return ""
+    if len(rendered_rows) == 1:
+        return rendered_rows[0]
+    return r"\begin{gathered}" + r"\\[6pt]".join(rendered_rows) + r"\end{gathered}"
+
+
+async def render_latex_png(source: str) -> Optional[bytes]:
+    """Render a LaTeX problem/hint to a PNG using the public MathPad endpoint."""
+    expression = _mathpad_expression(source)
+    if not expression:
+        return None
+    try:
+        timeout = aiohttp.ClientTimeout(total=25)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(
+                "https://mathpad.ai/api/v1/latex2image",
+                params={"latex": expression, "format": "png", "scale": "2"},
+            ) as response:
+                if response.status != 200:
+                    return None
+                content = await response.read()
+                if not content.startswith(b"\x89PNG\r\n\x1a\n"):
+                    return None
+                return content
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        return None
+
+
+async def send_latex(
+    ctx,
+    latex: str,
+    *,
+    spoiler: bool = False,
+    delete_after: Optional[float] = None,
+    filename: str = "rendered-math.png",
+):
+    """Send rendered LaTeX, falling back to a code block if rendering is unavailable."""
+    image = await render_latex_png(latex)
+    if image is not None:
+        if spoiler and not filename.startswith("SPOILER_"):
+            filename = "SPOILER_" + filename
+        return await ctx.send(
+            file=discord.File(io.BytesIO(image), filename=filename),
+            delete_after=delete_after,
+        )
+    fence = chr(96) * 3
+    fallback = f"||{fence}latex\n{latex}\n{fence}||" if spoiler else f"{fence}latex\n{latex}\n{fence}"
+    return await ctx.send(fallback, delete_after=delete_after)
+
+
 async def texify_potd(ctx, potd_row) -> str:
-    indents = await settings.get_setting(ctx, "indents")
+    if ctx is None:
+        indents = cfg.Config.config.get("indents", ["on"])[0]
+    else:
+        indents = await settings.get_setting(ctx, "indents")
     return (
         "```tex\n\\textbf{Day "
         + str(potd_row[cfg.Config.config["potd_sheet_id_col"]])
