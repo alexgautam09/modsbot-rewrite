@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import io
 import random
@@ -61,25 +62,18 @@ class Potd(Cog):
             await ctx.send("POTD numbers must be positive integers.")
             return
 
-        try:
+        def build_source():
+            # Google Sheets calls are synchronous. Keep both requests off the
+            # Discord event loop so a slow API response cannot freeze the bot.
             sheet = potd_utils.get_potd_sheet()
-            potd_row = potd_utils.get_potd_row(number, sheet)
-        except Exception:
-            self.bot.logger.exception("Failed to look up source for POTD %s", number)
-            await ctx.send(
-                f"I couldn't retrieve POTD {number}. The spreadsheet lookup failed."
-            )
-            return
+            row = potd_utils.get_potd_row(number, sheet)
+            if row is None:
+                return None, None
 
-        if potd_row is None:
-            await ctx.send(f"There is no POTD for day {number}.")
-            return
-
-        try:
             date_column = cfg.Config.config["potd_sheet_date_col"]
             date_text = (
-                str(potd_row[date_column]).strip()
-                if len(potd_row) > date_column and potd_row[date_column]
+                str(row[date_column]).strip()
+                if len(row) > date_column and row[date_column]
                 else ""
             )
 
@@ -91,27 +85,35 @@ class Potd(Cog):
                 except ValueError:
                     continue
 
-            # Keep the existing 34-hour source embargo, but don't let a
-            # blank or malformed spreadsheet date break the whole command.
+            # Preserve the 34-hour source embargo.
             reveal_source = (
                 potd_date is not None
                 and datetime.now() > potd_date + timedelta(days=1, hours=10)
             )
-            if potd_date is None:
-                self.bot.logger.warning(
-                    "POTD %s has an invalid or missing date: %r", number, date_text
-                )
-
-            source = potd_utils.generate_source(
-                potd_row, reveal_source, ctx.author.id
+            source_embed = potd_utils.generate_source(
+                row, reveal_source, ctx.author.id
             )
+            return source_embed, date_text if potd_date is None else None
+
+        try:
+            async with ctx.typing():
+                source, invalid_date = await asyncio.to_thread(build_source)
         except Exception:
-            self.bot.logger.exception("Failed to build source embed for POTD %s", number)
+            self.bot.logger.exception("Failed to retrieve/build source for POTD %s", number)
             await ctx.send(
-                f"I found POTD {number}, but couldn't build its source information. "
-                "The error has been logged."
+                f"I couldn't retrieve the source for POTD {number}. "
+                "The lookup failed; the error has been logged."
             )
             return
+
+        if source is None:
+            await ctx.send(f"There is no POTD for day {number}.")
+            return
+
+        if invalid_date is not None:
+            self.bot.logger.warning(
+                "POTD %s has an invalid or missing date: %r", number, invalid_date
+            )
 
         await ctx.send(embed=source)
 
