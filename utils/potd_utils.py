@@ -206,15 +206,19 @@ def check_for_image_link(potd_row) -> Optional[str]:
 
 
 _MATH_TOKEN = re.compile(
-    r"(\$\$.*?\$\$|\\\[.*?\\\]|\$.*?\$|\\\(.*?\\\))",
+    r"(\$\$.*?\$\$|\\\[.*?\\\]|\$.*?\$|\\\(.*?\\\)|"
+    r"\\begin\{(?:align\*?|equation\*?|gather\*?|gathered|aligned|"
+    r"multline\*?|cases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix)\}"
+    r".*?\\end\{(?:align\*?|equation\*?|gather\*?|gathered|aligned|"
+    r"multline\*?|cases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix)\})",
     re.DOTALL,
 )
 
 
-def _mathpad_text(text: str) -> str:
+def _latex_text(text: str) -> str:
     """Convert a prose fragment into safe LaTeX text-mode content."""
     text = re.sub(
-        r"\\(?:textbf|textit|emph|textrm|textnormal|texttt|underline|textsc)"
+        r"\\(?:text|textbf|textit|emph|textrm|textnormal|texttt|underline|textsc|mbox)"
         r"\s*\{([^{}]*)\}",
         r"\1",
         text,
@@ -246,8 +250,8 @@ def _mathpad_text(text: str) -> str:
     )
 
 
-def _mathpad_expression(source: str) -> str:
-    """Turn a problem's LaTeX body into one MathPad-compatible math expression."""
+def _latex_expression(source: str) -> str:
+    """Turn a problem's LaTeX body into one fxTeX-compatible math expression."""
     fence = chr(96) * 3
     source = source.strip()
     if source.startswith(fence):
@@ -278,10 +282,6 @@ def _mathpad_expression(source: str) -> str:
     source = source.replace(r"\end{align*}", r"\end{aligned}")
     source = source.replace(r"\begin{align}", r"\begin{aligned}")
     source = source.replace(r"\end{align}", r"\end{aligned}")
-    for environment in ("equation", "equation*"):
-        source = source.replace(r"\begin{" + environment + "}", "")
-        source = source.replace(r"\end{" + environment + "}", "")
-
     rows = [[]]
     for part in _MATH_TOKEN.split(source):
         if not part:
@@ -291,6 +291,7 @@ def _mathpad_expression(source: str) -> str:
             or (part.startswith(r"\[") and part.endswith(r"\]"))
             or (part.startswith("$") and part.endswith("$"))
             or (part.startswith(r"\(") and part.endswith(r"\)"))
+            or part.startswith(r"\begin{")
         )
         if is_math:
             if part.startswith("$$"):
@@ -305,6 +306,11 @@ def _mathpad_expression(source: str) -> str:
                     rows.append([])
                 rows[-1].append(r"\displaystyle " + formula.strip())
                 rows.append([])
+            elif part.startswith(r"\begin{"):
+                if rows[-1]:
+                    rows.append([])
+                rows[-1].append(part.strip())
+                rows.append([])
             elif part.startswith("$"):
                 rows[-1].append(part[1:-1].strip())
             else:
@@ -313,7 +319,7 @@ def _mathpad_expression(source: str) -> str:
 
         text_lines = re.split(r"\\\\|\r?\n", part)
         for index, line in enumerate(text_lines):
-            converted = _mathpad_text(line)
+            converted = _latex_text(line)
             if converted:
                 rows[-1].append(converted)
             if index != len(text_lines) - 1:
@@ -330,7 +336,7 @@ def _mathpad_expression(source: str) -> str:
 
 async def render_latex_png(source: str) -> Optional[bytes]:
     """Render a LaTeX problem/hint to PNG through the fxTeX service."""
-    expression = _mathpad_expression(source)
+    expression = _latex_expression(source)
     if not expression:
         return None
     try:
