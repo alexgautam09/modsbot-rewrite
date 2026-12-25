@@ -332,7 +332,7 @@ class Daily(Cog):
             and message.content
         ):
             match = re.search(
-                r"```(?:tex|latex)\\s*\\n(.*?)```",
+                r"```(?:tex|latex)\s*\n(.*?)```",
                 message.content,
                 flags=re.IGNORECASE | re.DOTALL,
             )
