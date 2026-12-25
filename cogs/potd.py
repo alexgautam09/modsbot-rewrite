@@ -21,6 +21,23 @@ class Potd(Cog):
         self.bot = bot
 
     @commands.command(
+        name="renderlatex",
+        aliases=["latexrender"],
+        brief="Render a LaTeX expression as an image.",
+        help="`-renderlatex \\frac{a}{b}`: Render a LaTeX expression.",
+    )
+    @commands.cooldown(1, 5, BucketType.user)
+    async def render_latex_command(self, ctx, *, latex: str):
+        if len(latex) > 1500:
+            await ctx.send("Please keep the LaTeX expression under 1500 characters.")
+            return
+        await potd_utils.send_latex(
+            ctx,
+            r"\[" + latex + r"\]",
+            filename="rendered-latex.png",
+        )
+
+    @commands.command(
         aliases=["fetch"],
         brief="Fetch a potd by id.",
         help="`-fetch 1`: Fetch POTD Day 1.\n"
