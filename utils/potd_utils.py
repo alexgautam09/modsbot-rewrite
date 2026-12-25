@@ -285,13 +285,13 @@ def _mathpad_expression(source: str) -> str:
         if not part:
             continue
         is_math = (
-            (part.startswith("$") and part.endswith("$"))
+            (part.startswith("$$") and part.endswith("$$"))
             or (part.startswith(r"\[") and part.endswith(r"\]"))
             or (part.startswith("$") and part.endswith("$"))
             or (part.startswith(r"\(") and part.endswith(r"\)"))
         )
         if is_math:
-            if part.startswith("$"):
+            if part.startswith("$$"):
                 formula = part[2:-2]
                 if rows[-1]:
                     rows.append([])
