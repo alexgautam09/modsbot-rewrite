@@ -1,4 +1,5 @@
 import contextlib
+import io
 import threading
 from datetime import datetime, timedelta
 
@@ -159,6 +160,25 @@ class Daily(Cog):
             i += 7
         return f"<@{r_list[0][0]}> "
 
+    async def send_rendered_potd(self, channel, ctx, potd_row, number: int):
+        latex = await potd_utils.texify_potd(ctx, potd_row)
+        image = await potd_utils.render_latex_png(latex)
+        if image is None:
+            return await channel.send(
+                latex, allowed_mentions=discord.AllowedMentions.none()
+            )
+
+        filename = f"potd-{number}.png"
+        embed = discord.Embed(
+            title=f"Problem of the Day {number}",
+            colour=0xDCDCDC,
+        )
+        embed.set_image(url=f"attachment://{filename}")
+        return await channel.send(
+            embed=embed,
+            file=discord.File(io.BytesIO(image), filename=filename),
+        )
+
     async def potd_embedded(self, ctx, *, number: int):
         # It can only handle one at a time!
         if self.listening_in_channel != -1:
@@ -202,7 +222,10 @@ class Daily(Cog):
         self.to_send = potd_utils.generate_source(potd_row)
         self.listening_in_channel = ctx.channel.id
         self.late = True
-        await ctx.send(to_tex, delete_after=20)
+        problem_message = await self.send_rendered_potd(
+            ctx.channel, ctx, potd_row, self.requested_number
+        )
+        await self.on_message(problem_message)
 
     async def check_potd(self, mode=None):
         # Get the potds from the sheet (API call)
@@ -308,15 +331,15 @@ class Daily(Cog):
         self.listening_in_channel = cfg.Config.config["potd_channel"]
         self.ping_daily = True
         self.late = False
-        await self.bot.get_channel(cfg.Config.config["potd_channel"]).send(
-            to_tex, delete_after=20
+        problem_channel = self.bot.get_channel(cfg.Config.config["potd_channel"])
+        problem_message = await self.send_rendered_potd(
+            problem_channel, None, potd_row, self.requested_number
         )
+        await self.on_message(problem_message)
         await self.create_potd_forum_post(self.requested_number)
         await potd_utils.edit_source(self.bot, self.requested_number - 1)
         print("l149")
-        # In case Paradox unresponsive
-        self.timer = threading.Timer(20, self.reset_if_necessary)
-        self.timer.start()
+        # The problem is posted and finalized locally; no external renderer reply is needed.
 
     async def create_potd_forum_post(self, number):
         forum = self.bot.get_channel(cfg.Config.config["potd_forum"])
@@ -324,9 +347,13 @@ class Daily(Cog):
 
     @Cog.listener()
     async def on_message(self, message: discord.Message):
+        allowed_authors = {int(cfg.Config.config["paradox_id"])}
+        if self.bot.user is not None:
+            allowed_authors.add(int(self.bot.user.id))
         if (
             message.channel.id != self.listening_in_channel
-            or int(message.author.id) != cfg.Config.config["paradox_id"]
+            or int(message.author.id) not in allowed_authors
+            or self.listening_in_channel == -1
         ):
             return
         self.listening_in_channel = -1  # Prevent reset
